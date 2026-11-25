@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>3D Nozzle Fire Simulator - Integrated A/B/C Modes</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #container { position: relative; width: 100%; height: 100vh; }
+        #controls {
+            position: absolute; top: 20px; left: 20px; background: rgba(30, 30, 40, 0.85); backdrop-filter: blur(8px);
+            padding: 15px; border-radius: 12px; z-index: 100; width: 360px; color: white; border: 1px solid rgba(255,255,255,0.2);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3); font-size: 14px;
+        }
+        .mode-selector { background: rgba(0,0,0,0.5); border-radius: 8px; padding: 8px; margin-bottom: 12px; border-left: 3px solid #ffaa44; }
+        .mode-btn-group { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+        .mode-btn { flex: 1; background: #2c3e50; border: none; color: white; padding: 6px 4px; border-radius: 20px; cursor: pointer; transition: 0.2s; font-weight: bold; font-size: 13px; text-align: center; }
+        .mode-btn.active { background: #ffaa44; color: #1e2a2e; box-shadow: 0 0 8px rgba(255,170,68,0.5); }
+        .mode-desc { font-size: 11px; margin-top: 6px; color: #ccc; text-align: center; }
+        .btn { padding: 8px 15px; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 16px; margin-top: 10px; margin-right: 5px; transition: 0.2s; }
+        #reset-btn { background: #f44336; }
+        #reset-btn:hover { background: #d32f2f; }
+        #height-display, #delay-display, #range-display { margin-top: 5px; font-weight: bold; font-size: 13px; }
+        #instructions {
+            position: absolute; bottom: 20px; left: 20px; background: rgba(0,0,0,0.65); color: white; padding: 8px 15px;
+            border-radius: 20px; z-index: 100; font-size: 12px; pointer-events: none; backdrop-filter: blur(4px);
+        }
+        #fire-count { margin-top: 10px; font-weight: bold; }
+        #detector-data { margin-top: 12px; padding: 10px; background: rgba(0,0,0,0.4); border-radius: 8px; font-family: monospace; font-size: 13px; }
+        .alarm-indicator { width: 14px; height: 14px; border-radius: 50%; display: inline-block; margin-right: 6px; background-color: #ccc; vertical-align: middle; }
+        .alarm-active { animation: blink 0.5s infinite alternate; }
+        @keyframes blink { from { background-color: #ffaa00; } to { background-color: #ff3300; } }
+        #log-container {
+            position: absolute; top: 20px; right: 20px; width: 280px; max-height: 70vh; overflow-y: auto;
+            background: rgba(0,0,0,0.75); backdrop-filter: blur(5px); padding: 12px; border-radius: 12px;
+            z-index: 100; font-size: 11px; box-shadow: 0 0 15px rgba(0,0,0,0.3); color: #eee; border: 1px solid #444;
+        }
+        .log-entry { margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid #444; }
+        .log-time { font-weight: bold; color: #aaa; }
+        .log-event { color: #ddd; }
+        .log-warning { color: #ffaa66; }
+        .log-alarm { color: #ff6666; }
+        .log-extinguish { color: #66ccff; }
+        .language-selector { margin-bottom: 12px; }
+        .language-selector select { width: 100%; padding: 6px; border-radius: 6px; background: #222; color: white; border: 1px solid #555; }
+        #countdown-timer { margin-top: 10px; padding: 8px; background: rgba(200,60,30,0.6); border-radius: 8px; text-align: center; font-weight: bold; font-size: 18px; display: none; letter-spacing: 1px; }
+        .version-info { position: absolute; bottom: 15px; right: 15px; color: rgba(255,255,255,0.5); background: rgba(0,0,0,0.4); padding: 2px 8px; border-radius: 8px; font-size: 10px; z-index: 100; pointer-events: none; }
+        input, select { cursor: pointer; }
+        .info-badge { background: #2c5a7a; border-radius: 4px; padding: 4px 8px; font-size: 11px; margin-top: 8px; text-align: center; }
+        .mode-badge { background: #444; border-radius: 16px; padding: 2px 8px; font-size: 10px; display: inline-block; margin-left: 8px; }
+    </style>
+
+	
+	    <!-- ========== Protection Block: Disable Right-Click + F12 DevTools ========== -->
+    <script>
+        (function() {
+            // 1. Disable context menu
+            document.addEventListener('contextmenu', function(e) {
+                e.preventDefault();
+                return false;
+            });
+            
+            // 2. Block DevTools shortcuts
+            function blockDevTools(e) {
+                if (e.key === 'F12') {
+                    e.preventDefault();
+                    return false;
+                }
+                if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'I' || e.key === 'i')) {
+                    e.preventDefault();
+                    return false;
+                }
+                if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'J' || e.key === 'j')) {
+                    e.preventDefault();
+                    return false;
+                }
+                if ((e.ctrlKey || e.metaKey) && (e.key === 'U' || e.key === 'u')) {
+                    e.preventDefault();
+                    return false;
+                }
+                if ((e.ctrlKey || e.metaKey) && (e.key === 'S' || e.key === 's')) {
+                    e.preventDefault();
+                    return false;
+                }
+                if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'C' || e.key === 'c')) {
+                    e.preventDefault();
+                    return false;
+                }
+                return true;
+            }
+            
+            document.addEventListener('keydown', blockDevTools);
+            
+            // 3. Detect DevTools open (via console call)
+            let devtoolsOpen = false;
+            const element = new Image();
+            Object.defineProperty(element, 'id', {
+                get: function() {
+                    devtoolsOpen = true;
+                    console.warn('Developer tools detected');
+                    return '';
+                }
+            });
+            setInterval(function() {
+                devtoolsOpen = false;
+                console.log(element);
+                console.clear();
+                if (devtoolsOpen) {
+                    console.clear();
+                }
+            }, 1000);
+        })();
+    </script>
+	
+</head>
+<body>
+<div class="version-info">Ver.Integrated 3 Modes | Dynamic(A) / Point(B) / Continuous(C) - Click mode to switch</div>
+    <div id="container">
+        <div id="controls">
+            <div class="mode-selector">
+                <div style="display: flex; justify-content: space-between; align-items:center;">
+                    <span>💧 Discharge Mode</span>
+                    <span id="current-mode-badge" class="mode-badge">Mode A (Dynamic zone)</span>
+                </div>
+                <div class="mode-btn-group">
+                    <button id="mode-a-btn" class="mode-btn active">Mode A - Dynamic Zone</button>
+                    <button id="mode-b-btn" class="mode-btn">Mode B - Point Concentrated</button>
+                    <button id="mode-c-btn" class="mode-btn">Mode C - Full Continuous</button>
+                </div>
+                <div id="mode-desc-text" class="mode-desc">📐 Fire distance ≤23m → water 0~23m | distance >23m → water 23~40m (covers fire)</div>
+            </div>
+            
+            <label for="height-slider" id="height-label">Nozzle Height (4-15m):</label>
+            <input type="range" id="height-slider" min="4" max="15" step="0.1" value="10">
+            <div id="height-display">Current height: 10.0m</div>
+            <label for="delay-slider" id="delay-label" style="margin-top:8px; display:block;">Water Discharge Delay (0-60s):</label>
+            <input type="range" id="delay-slider" min="0" max="60" step="1" value="0">
+            <div id="delay-display">Delay: 0s</div>
+            <div id="range-display" style="background:#1e2a3a; padding:4px 8px; border-radius:6px; margin-top:6px;">📏 Water strategy: --</div>
+            <div id="countdown-timer">⏱️ Countdown: <span id="countdown-value">0</span>s</div>
+            <button id="reset-btn" class="btn">🧹 Reset</button>
+            <div id="fire-count">🔥 Fires: 0</div>
+            <div id="detector-data">
+                <span class="alarm-indicator"></span> <span id="detector-status">Detector: Monitoring</span><br>
+                <span id="nearest-fire">📍 Nearest Fire: None</span>
+                <span id="distance-info" style="display:block; font-size:10px; color:#aaa; margin-top:4px;">📐 Horizontal distance: --</span>
+            </div>
+            <div class="info-badge" id="mode-specific-hint">💧 Current Mode: Mode A (dynamic coverage zone based on fire distance)</div>
+        </div>
+        <div id="log-container">
+            <h3 style="margin:0 0 8px 0; font-size:14px;">📋 System Log</h3>
+            <div id="log-entries"></div>
+        </div>
+        <div id="instructions">🖱️ Right-click on ground to place fire | Drag to rotate view | Scroll to zoom | Switch A/B/C modes for different water strategies</div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.min.js"></script>
+
+    <script>
+        // ======================= Only English resources =======================
+        const translations = {
+            en: { heightLabel:"Nozzle Height (4-15m):", heightDisplay:"Current height: ", delayLabel:"Water Discharge Delay (0-60s):", delayDisplay:"Delay: ", countdownText:"⏱️ Countdown: ", resetBtn:"Reset", fireCount:"🔥 Fires: ", detectorStatus:"Detector: ", nearestFire:"Nearest Fire: ", monitoring:"Monitoring", alarm:"ALARM", extinguishing:"EXTINGUISHING", none:"None", logTitle:"System Log", instructions:"Right-click ground → add fire | Switch Mode A/B/C", systemStart:"System started", systemReset:"System reset", fireAdded:"Fire added", fireDetected:"Fire detected", alarmActivated:", alarm triggered", extinguishingFire:"Water jet active → ", fireExtinguished:"Fire extinguished", allFiresExtinguished:"All fires extinguished", unitM:"m", unitS:"s", waterZone:"Water zone: ", modeA:"Mode A (Dynamic segment)", modeB:"Mode B (Point concentrated)", modeC:"Mode C (Full continuous 0-36m)", modeASwitch:"Switched to Mode A: dynamic coverage based on distance", modeBSwitch:"Switched to Mode B: point-spray at fire location", modeCSwitch:"Switched to Mode C: continuous water coverage 0~36m (full range)" }
+        };
+        let currentLanguage = 'en';
+		function updateLanguage() {
+    const t = translations.en;
+    document.getElementById('height-label').textContent = t.heightLabel;
+    document.getElementById('delay-label').textContent = t.delayLabel;
+    document.getElementById('reset-btn').textContent = t.resetBtn;
+    document.getElementById('instructions').innerHTML = t.instructions;
+    document.getElementById('countdown-timer').innerHTML = t.countdownText + '<span id="countdown-value">0</span>s';
+    const hv = parseFloat(heightSlider.value);
+    document.getElementById('height-display').innerHTML = t.heightDisplay + hv.toFixed(1) + t.unitM;
+    const dv = parseFloat(delaySlider.value);
+    document.getElementById('delay-display').innerHTML = t.delayDisplay + dv + t.unitS;
+    document.getElementById('fire-count').innerHTML = t.fireCount + firePoints.length;
+    updateDetectorData();
+    updateModeUI();
+}
+        
+        // ======================= Three.js Scene (Side wall mounted style) =======================
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0a1030);
+        scene.fog = new THREE.FogExp2(0x0a1030, 0.006);
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.getElementById('container').appendChild(renderer.domElement);
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true; controls.dampingFactor = 0.06;
+        controls.target.set(0, 5, 0);
+        camera.position.set(18, 12, 20);
+        
+        // Lighting
+        const ambient = new THREE.AmbientLight(0x404060); scene.add(ambient);
+        const mainLight = new THREE.DirectionalLight(0xfff5e0, 1.0); mainLight.position.set(8, 20, 5); mainLight.castShadow = true; scene.add(mainLight);
+        const fillLight = new THREE.PointLight(0x4488ff, 0.4); fillLight.position.set(-5, 8, 10); scene.add(fillLight);
+        
+        // Ground & wall
+        const groundMat = new THREE.MeshStandardMaterial({ color: 0x3a6b2f, roughness: 0.7, metalness: 0.1 });
+        const groundPlane = new THREE.Mesh(new THREE.PlaneGeometry(42, 60), groundMat);
+        groundPlane.rotation.x = -Math.PI/2; groundPlane.position.y = -0.5; groundPlane.receiveShadow = true;
+        scene.add(groundPlane);
+        const gridHelper = new THREE.GridHelper(44, 28, 0x88aa88, 0x446644); gridHelper.position.y = -0.4; scene.add(gridHelper);
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x8a9aa8, side: THREE.DoubleSide, roughness: 0.5 });
+        const wall = new THREE.Mesh(new THREE.PlaneGeometry(44, 20), wallMat); wall.position.set(-18.5, 9, 0); wall.rotation.y = Math.PI/2; scene.add(wall);
+        
+        // Nozzle model
+        const nozzleGeo = new THREE.SphereGeometry(0.38, 32, 32);
+        const nozzleMat = new THREE.MeshStandardMaterial({ color: 0x5a9cff, metalness: 0.85, roughness: 0.2, emissive: 0x004466 });
+        const nozzle = new THREE.Mesh(nozzleGeo, nozzleMat); nozzle.castShadow = true; scene.add(nozzle);
+        const detectorGeo = new THREE.SphereGeometry(0.26, 16, 16);
+        const detectorMat = new THREE.MeshStandardMaterial({ color: 0xff5555, emissive: 0x441111 });
+        const detectorObj = new THREE.Mesh(detectorGeo, detectorMat); scene.add(detectorObj);
+        
+        function updateNozzlePosition(h) {
+            nozzle.position.set(-17.2, h, 0);
+            detectorObj.position.set(-17.2, h + 0.42, 0.65);
+        }
+        const heightSlider = document.getElementById('height-slider');
+        heightSlider.addEventListener('input', (e) => { updateNozzlePosition(parseFloat(e.target.value)); updateLanguage(); });
+        updateNozzlePosition(10);
+        const delaySlider = document.getElementById('delay-slider');
+        delaySlider.addEventListener('input', () => updateLanguage());
+        
+        // ======================= Global Variables =======================
+        let firePoints = [];
+        let currentMode = "A";        // "A", "B", "C"
+        let activeWaterTargets = [];
+        let currentTargetFire = null;
+        let isAlarming = false, isSpraying = false;
+        let sprayStartTime = 0;
+        const SPRAY_DURATION = 8000;
+        let alarmIntervalId = null, countdownIntervalId = null;
+        let waterParticles = [];
+        const waterDropGeo = new THREE.SphereGeometry(0.09, 6, 6);
+        const waterMaterial = new THREE.MeshStandardMaterial({ color: 0x3a86ff, emissive: 0x0088aa, transparent: true, opacity: 0.9 });
+        
+        // Auxiliary points for mode A & C
+        let hiddenAuxPoints = [];   // { mesh, position, parentFire, distFromNozzle }
+        
+        const fireBaseMat = new THREE.MeshStandardMaterial({ color: 0xff5500, emissive: 0xcc3300, emissiveIntensity: 0.8 });
+        const fireGeoObj = new THREE.SphereGeometry(0.55, 24, 24);
+        
+        // ========== Core: Get water segment and points based on fire and mode ==========
+        function getWaterSegmentAndPointsByMode(fire, mode) {
+            if (!fire) return { startDist: 0, endDist: 0, points: [], horizontalDist: 0 };
+            const nozzlePos = nozzle.position.clone();
+            const firePos = fire.position.clone();
+            const deltaX = firePos.x - nozzlePos.x;
+            const deltaZ = firePos.z - nozzlePos.z;
+            const horizontalDist = Math.sqrt(deltaX * deltaX + deltaZ * deltaZ);
+            let waterStartDist, waterEndDist;
+            
+            if (mode === "A") {
+                if (horizontalDist <= 23) {
+                    waterStartDist = 0;
+                    waterEndDist = 23;
+                } else {
+                    waterStartDist = 23;
+                    waterEndDist = 40;
+                }
+            } else if (mode === "C") {
+                waterStartDist = 0;
+                waterEndDist = 36;
+            } else {
+                waterStartDist = 0;
+                waterEndDist = 0;
+            }
+            
+            const direction = new THREE.Vector3(deltaX, 0, deltaZ).normalize();
+            const nozzleGroundPos = new THREE.Vector3(nozzlePos.x, firePos.y + 0.3, nozzlePos.z);
+            const pointsCount = 20;
+            const points = [];
+            const segmentLength = waterEndDist - waterStartDist;
+            if (segmentLength <= 0.01) return { startDist: waterStartDist, endDist: waterEndDist, points: [], horizontalDist };
+            
+            for (let i = 0; i <= pointsCount; i++) {
+                const t = i / pointsCount;
+                const distFromNozzle = waterStartDist + t * segmentLength;
+                const offset = direction.clone().multiplyScalar(distFromNozzle);
+                const pos = nozzleGroundPos.clone().add(offset);
+                pos.y = firePos.y + 0.2 + Math.sin(t * Math.PI) * 0.4;
+                const marker = new THREE.Mesh(new THREE.SphereGeometry(0.08, 4, 4), new THREE.MeshStandardMaterial({ transparent: true, visible: false }));
+                marker.position.copy(pos);
+                scene.add(marker);
+                points.push({ mesh: marker, position: pos.clone(), parentFire: fire, distFromNozzle });
+            }
+            return { startDist: waterStartDist, endDist: waterEndDist, points, horizontalDist };
+        }
+        
+        function clearAuxPointsForFire(fireMesh) {
+            for (let i = hiddenAuxPoints.length-1; i >= 0; i--) {
+                if (hiddenAuxPoints[i].parentFire === fireMesh) {
+                    scene.remove(hiddenAuxPoints[i].mesh);
+                    hiddenAuxPoints.splice(i,1);
+                }
+            }
+        }
+        
+        function rebuildAllAuxPoints() {
+            hiddenAuxPoints.forEach(ap => scene.remove(ap.mesh));
+            hiddenAuxPoints = [];
+            if (currentMode === "B") return;
+            
+            for (let fire of firePoints) {
+                if (currentMode === "A" || currentMode === "C") {
+                    const segment = getWaterSegmentAndPointsByMode(fire, currentMode);
+                    hiddenAuxPoints.push(...segment.points);
+                    const dist = segment.horizontalDist;
+                    if (currentMode === "A") {
+                        const zoneText = (dist <= 23) ? `0~23m (fire distance ${dist.toFixed(1)}m)` : `23~40m (fire distance ${dist.toFixed(1)}m)`;
+                        document.getElementById('range-display').innerHTML = `📏 Water strategy (A): ${zoneText}`;
+                    } else if (currentMode === "C") {
+                        document.getElementById('range-display').innerHTML = `📏 Water strategy (C): continuous 0~36m (fire distance ${dist.toFixed(1)}m)`;
+                    }
+                }
+            }
+        }
+        
+        function addFireAtPosition(x, z) {
+            const fireMesh = new THREE.Mesh(fireGeoObj, fireBaseMat.clone());
+            fireMesh.position.set(x, 0.4, z);
+            fireMesh.castShadow = true;
+            scene.add(fireMesh);
+            firePoints.push(fireMesh);
+            
+            if (currentMode === "A") {
+                const segment = getWaterSegmentAndPointsByMode(fireMesh, "A");
+                hiddenAuxPoints.push(...segment.points);
+                const dist = segment.horizontalDist;
+                const zoneText = (dist <= 23) ? `0~23m (dist ${dist.toFixed(1)}m)` : `23~40m (dist ${dist.toFixed(1)}m)`;
+                document.getElementById('range-display').innerHTML = `📏 Water strategy(A): ${zoneText}`;
+                addLogEntry(`${translations.en.fireAdded} (${x.toFixed(1)}, ${z.toFixed(1)}) distance=${dist.toFixed(1)}m, Mode A dynamic zone`, "warning");
+            } 
+            else if (currentMode === "C") {
+                const segment = getWaterSegmentAndPointsByMode(fireMesh, "C");
+                hiddenAuxPoints.push(...segment.points);
+                const dist = segment.horizontalDist;
+                document.getElementById('range-display').innerHTML = `📏 Water strategy(C): full continuous 0~36m (fire dist ${dist.toFixed(1)}m)`;
+                addLogEntry(`${translations.en.fireAdded} (${x.toFixed(1)}, ${z.toFixed(1)}) distance=${dist.toFixed(1)}m, Mode C full continuous`, "warning");
+            }
+            else {
+                const dx = fireMesh.position.x - nozzle.position.x;
+                const dz = fireMesh.position.z - nozzle.position.z;
+                const dist = Math.sqrt(dx*dx + dz*dz);
+                document.getElementById('range-display').innerHTML = `📏 Water strategy(B): point-aim at fire (distance ${dist.toFixed(1)}m)`;
+                addLogEntry(`${translations.en.fireAdded} (${x.toFixed(1)}, ${z.toFixed(1)}) Mode B: concentrated spray`, "warning");
+            }
+            document.getElementById('fire-count').innerHTML = translations.en.fireCount + firePoints.length;
+            updateDetectorData();
+            return fireMesh;
+        }
+        
+        function removeFire(fireMesh) {
+            const idx = firePoints.indexOf(fireMesh);
+            if (idx !== -1) {
+                scene.remove(fireMesh);
+                firePoints.splice(idx,1);
+                clearAuxPointsForFire(fireMesh);
+            }
+        }
+        
+        function resetSystem() {
+            if (alarmIntervalId) clearInterval(alarmIntervalId);
+            if (countdownIntervalId) clearInterval(countdownIntervalId);
+            isAlarming = false; isSpraying = false;
+            currentTargetFire = null;
+            activeWaterTargets = [];
+            document.getElementById('countdown-timer').style.display = 'none';
+            document.querySelector('.alarm-indicator').classList.remove('alarm-active');
+            detectorObj.material.color.setHex(0xff5555);
+            document.getElementById('range-display').innerHTML = `📏 Water strategy: --`;
+            document.getElementById('distance-info').innerHTML = `📐 Horizontal distance: --`;
+            
+            [...firePoints].forEach(f => removeFire(f));
+            hiddenAuxPoints.forEach(ap => scene.remove(ap.mesh));
+            hiddenAuxPoints = [];
+            waterParticles.forEach(p => scene.remove(p));
+            waterParticles = [];
+            document.getElementById('fire-count').innerHTML = translations.en.fireCount + "0";
+            updateDetectorData();
+            addLogEntry(translations.en.systemReset, "normal");
+            nozzle.rotation.set(0, 0, 0);
+        }
+        
+        function findNearestFire() {
+            if (firePoints.length === 0) return null;
+            let nearest = null, minDist = Infinity;
+            const nPos = nozzle.position;
+            for (let f of firePoints) {
+                const d = f.position.distanceTo(nPos);
+                if (d < minDist) { minDist = d; nearest = f; }
+            }
+            return nearest;
+        }
+        
+        function updateDetectorData(statusText, nearestStr) {
+            const t = translations.en;
+            let status = statusText || (isAlarming ? t.alarm : (isSpraying ? t.extinguishing : t.monitoring));
+            let nearest = nearestStr || (currentTargetFire ? `(${currentTargetFire.position.x.toFixed(1)}, ${currentTargetFire.position.z.toFixed(1)})` : (firePoints.length>0 ? "..." : t.none));
+            document.getElementById('detector-status').innerHTML = t.detectorStatus + status;
+            document.getElementById('nearest-fire').innerHTML = t.nearestFire + nearest;
+            const indicator = document.querySelector('.alarm-indicator');
+            if (status === t.alarm) indicator.classList.add('alarm-active');
+            else indicator.classList.remove('alarm-active');
+            if (currentTargetFire) {
+                const dx = currentTargetFire.position.x - nozzle.position.x;
+                const dz = currentTargetFire.position.z - nozzle.position.z;
+                const dist = Math.sqrt(dx*dx + dz*dz);
+                document.getElementById('distance-info').innerHTML = `📐 Horizontal distance: ${dist.toFixed(1)}m | Mode: ${currentMode==='A'?'Dynamic zone':(currentMode==='C'?'Full continuous':'Point concentrated')}`;
+            } else if (firePoints.length > 0) {
+                const nearestFire = findNearestFire();
+                if (nearestFire) {
+                    const dx = nearestFire.position.x - nozzle.position.x;
+                    const dz = nearestFire.position.z - nozzle.position.z;
+                    const dist = Math.sqrt(dx*dx + dz*dz);
+                    document.getElementById('distance-info').innerHTML = `📐 Nearest fire distance: ${dist.toFixed(1)}m`;
+                }
+            } else {
+                document.getElementById('distance-info').innerHTML = `📐 Horizontal distance: --`;
+            }
+        }
+        
+        function addLogEntry(msg, type) {
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString();
+            const logDiv = document.getElementById('log-entries');
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.innerHTML = `<span class="log-time">${timeStr}</span><br><span class="log-event log-${type}">${msg}</span>`;
+            logDiv.insertBefore(entry, logDiv.firstChild);
+            if (logDiv.children.length > 65) logDiv.removeChild(logDiv.lastChild);
+        }
+        
+        function startAlarm(fire) {
+            if (isAlarming || isSpraying) return;
+            if (!fire || !firePoints.includes(fire)) return;
+            isAlarming = true;
+            currentTargetFire = fire;
+            const dx = fire.position.x - nozzle.position.x;
+            const dz = fire.position.z - nozzle.position.z;
+            const dist = Math.sqrt(dx*dx + dz*dz);
+            if(currentMode === 'A') {
+                const zone = dist <= 23 ? "0~23m" : "23~40m";
+                document.getElementById('range-display').innerHTML = `📏 Water strategy(A): ${zone} (fire distance ${dist.toFixed(1)}m)`;
+            } else if(currentMode === 'C') {
+                document.getElementById('range-display').innerHTML = `📏 Water strategy(C): full 0~36m continuous (fire distance ${dist.toFixed(1)}m)`;
+            } else {
+                document.getElementById('range-display').innerHTML = `📏 Water strategy(B): point aim (distance ${dist.toFixed(1)}m)`;
+            }
+            updateDetectorData(translations.en.alarm, `(${fire.position.x.toFixed(1)}, ${fire.position.z.toFixed(1)})`);
+            const countdownDiv = document.getElementById('countdown-timer');
+            countdownDiv.style.display = 'block';
+            if (alarmIntervalId) clearInterval(alarmIntervalId);
+            alarmIntervalId = setInterval(() => {
+                if (!isAlarming) { clearInterval(alarmIntervalId); detectorObj.material.color.setHex(0xff5555); return; }
+                detectorObj.material.color.setHex(Date.now() % 300 < 150 ? 0xff8888 : 0xcc3333);
+            }, 200);
+            if (countdownIntervalId) clearInterval(countdownIntervalId);
+            let remaining = parseFloat(delaySlider.value);
+            document.getElementById('countdown-value').textContent = remaining;
+            countdownIntervalId = setInterval(() => {
+                remaining -= 1;
+                document.getElementById('countdown-value').textContent = remaining >= 0 ? remaining : 0;
+                if (remaining <= 0) {
+                    clearInterval(countdownIntervalId);
+                    countdownDiv.style.display = 'none';
+                    isAlarming = false;
+                    if (alarmIntervalId) clearInterval(alarmIntervalId);
+                    detectorObj.material.color.setHex(0xff5555);
+                    if (currentTargetFire && firePoints.includes(currentTargetFire)) {
+                        startSpraying(currentTargetFire);
+                    } else {
+                        const next = findNearestFire();
+                        if (next) startAlarm(next);
+                        else updateDetectorData();
+                    }
+                }
+            }, 1000);
+            addLogEntry(`${translations.en.fireDetected} (${fire.position.x.toFixed(1)}, ${fire.position.z.toFixed(1)}) distance=${dist.toFixed(1)}m, Mode ${currentMode}${translations.en.alarmActivated}`, "alarm");
+        }
+        
+        function buildWaterTargetsForMode(fire) {
+            if (currentMode === "A" || currentMode === "C") {
+                const auxPoints = hiddenAuxPoints.filter(ap => ap.parentFire === fire);
+                let targets = [];
+                targets.push({ pos: fire.position.clone().add(new THREE.Vector3(0, 0.45, 0)), isVisible: true, ref: fire });
+                for (let aux of auxPoints) {
+                    targets.push({ pos: aux.position.clone(), isVisible: false, ref: aux });
+                }
+                targets.sort((a,b) => a.pos.distanceTo(nozzle.position) - b.pos.distanceTo(nozzle.position));
+                return targets;
+            } else {
+                let targets = [];
+                for(let i=0; i<12; i++) {
+                    let offset = new THREE.Vector3((Math.random()-0.5)*0.8, Math.random()*0.6, (Math.random()-0.5)*0.8);
+                    targets.push({ pos: fire.position.clone().add(offset), isVisible: false, ref: fire });
+                }
+                targets.push({ pos: fire.position.clone().add(new THREE.Vector3(0,0.5,0)), isVisible: true, ref: fire });
+                return targets;
+            }
+        }
+        
+        function startSpraying(fire) {
+            if (!fire || !firePoints.includes(fire)) { const nf = findNearestFire(); if (nf) startAlarm(nf); return; }
+            isSpraying = true;
+            currentTargetFire = fire;
+            sprayStartTime = Date.now();
+            activeWaterTargets = buildWaterTargetsForMode(fire);
+            const dx = fire.position.x - nozzle.position.x;
+            const dz = fire.position.z - nozzle.position.z;
+            const dist = Math.sqrt(dx*dx + dz*dz);
+            addLogEntry(`${translations.en.extinguishingFire} (${fire.position.x.toFixed(1)}, ${fire.position.z.toFixed(1)}) Mode ${currentMode} covering ${activeWaterTargets.length} targets`, "extinguish");
+            updateDetectorData(translations.en.extinguishing, `(${fire.position.x.toFixed(1)}, ${fire.position.z.toFixed(1)})`);
+            nozzle.rotation.y = Math.atan2(dz, dx);
+            nozzle.rotation.z = Math.PI/2;
+        }
+        
+        function calcVelocityToTarget(start, target) {
+            const dx = target.x - start.x, dz = target.z - start.z, dy = target.y - start.y;
+            const horiz = Math.sqrt(dx*dx + dz*dz);
+            const g = 0.012;
+            const time = Math.max(0.25, horiz * 0.045 + Math.sqrt(2 * Math.abs(dy) / g) * 0.7);
+            const vx = dx / time, vz = dz / time, vy = (dy + 0.5 * g * time * time) / time;
+            return new THREE.Vector3(vx, vy, vz);
+        }
+        
+        function generateSprayParticles() {
+            if (!isSpraying || activeWaterTargets.length === 0) return;
+            const particlesPerFrame = 14;
+            for (let i=0; i<particlesPerFrame; i++) {
+                let targetIdx = Math.floor(Math.random() * activeWaterTargets.length);
+                let targetPoint = activeWaterTargets[targetIdx].pos.clone();
+                targetPoint.x += (Math.random() - 0.5) * 0.6;
+                targetPoint.z += (Math.random() - 0.5) * 0.6;
+                targetPoint.y += Math.random() * 0.5;
+                const drop = new THREE.Mesh(waterDropGeo, waterMaterial.clone());
+                drop.position.copy(nozzle.position);
+                const vel = calcVelocityToTarget(nozzle.position, targetPoint);
+                vel.x += (Math.random() - 0.5) * 0.12;
+                vel.z += (Math.random() - 0.5) * 0.12;
+                drop.userData = { velocity: vel, gravity: -0.012, life: 100 + Math.random() * 40 };
+                scene.add(drop);
+                waterParticles.push(drop);
+            }
+        }
+        
+        function switchMode(mode) {
+            if (currentMode === mode) return;
+            currentMode = mode;
+            hiddenAuxPoints.forEach(ap => scene.remove(ap.mesh));
+            hiddenAuxPoints = [];
+            if (currentMode !== "B") {
+                for (let fire of firePoints) {
+                    const segment = getWaterSegmentAndPointsByMode(fire, currentMode);
+                    hiddenAuxPoints.push(...segment.points);
+                }
+            }
+            updateModeUI();
+            if (firePoints.length > 0) {
+                const nearest = findNearestFire();
+                if (nearest) {
+                    const dx = nearest.position.x - nozzle.position.x, dz = nearest.position.z - nozzle.position.z;
+                    const dist = Math.sqrt(dx*dx+dz*dz);
+                    if(currentMode === 'A') {
+                        const zone = dist <= 23 ? "0~23m" : "23~40m";
+                        document.getElementById('range-display').innerHTML = `📏 Water strategy(A): ${zone} (fire distance ${dist.toFixed(1)}m)`;
+                    } else if(currentMode === 'C') {
+                        document.getElementById('range-display').innerHTML = `📏 Water strategy(C): full 0~36m continuous (fire distance ${dist.toFixed(1)}m)`;
+                    } else {
+                        document.getElementById('range-display').innerHTML = `📏 Water strategy(B): point aim (distance ${dist.toFixed(1)}m)`;
+                    }
+                }
+            } else {
+                document.getElementById('range-display').innerHTML = `📏 Water strategy: ${mode==='A'?'A dynamic zone':(mode==='C'?'C full continuous':'B point concentrated')}`;
+            }
+            addLogEntry( currentMode === "A" ? translations.en.modeASwitch : (currentMode === "B" ? translations.en.modeBSwitch : translations.en.modeCSwitch), "normal");
+        }
+        
+		function updateModeUI() {
+    const t = translations.en;
+    const modeNames = { A: t.modeA, B: t.modeB, C: t.modeC };
+    document.getElementById('current-mode-badge').innerHTML = modeNames[currentMode];
+    
+    if (currentMode === "A") {
+        document.getElementById('mode-specific-hint').innerHTML = "💧 Mode A: Auto-select 0-23m or 23-40m zone based on fire distance";
+        document.getElementById('mode-desc-text').innerHTML = "📐 Fire distance ≤23m → water 0~23m | distance >23m → water 23~40m";
+    } else if (currentMode === "B") {
+        document.getElementById('mode-specific-hint').innerHTML = "🎯 Mode B: Direct concentrated spray at fire center";
+        document.getElementById('mode-desc-text').innerHTML = "🎯 Any distance → Concentrated water jet at fire location";
+    } else if (currentMode === "C") {
+        document.getElementById('mode-specific-hint').innerHTML = "🌊 Mode C: Full continuous 0-36m water coverage";
+        document.getElementById('mode-desc-text').innerHTML = "🌊 0-36m continuous water, no zone switching";
+    }
+    
+    document.getElementById('mode-a-btn').classList.toggle('active', currentMode === "A");
+    document.getElementById('mode-b-btn').classList.toggle('active', currentMode === "B");
+    document.getElementById('mode-c-btn').classList.toggle('active', currentMode === "C");
+}
+        
+        // Event binding
+        document.getElementById('mode-a-btn').addEventListener('click', () => switchMode("A"));
+        document.getElementById('mode-b-btn').addEventListener('click', () => switchMode("B"));
+        document.getElementById('mode-c-btn').addEventListener('click', () => switchMode("C"));
+        document.getElementById('reset-btn').addEventListener('click', () => resetSystem());
+        
+        const raycaster = new THREE.Raycaster();
+        window.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            const mouse = new THREE.Vector2((e.clientX/renderer.domElement.clientWidth)*2-1, -(e.clientY/renderer.domElement.clientHeight)*2+1);
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObject(groundPlane);
+            if (intersects.length > 0) {
+                const point = intersects[0].point;
+                addFireAtPosition(point.x, point.z);
+            }
+        });
+        
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            if (!isAlarming && !isSpraying && firePoints.length > 0 && !currentTargetFire) {
+                const nearest = findNearestFire();
+                if (nearest) startAlarm(nearest);
+            }
+            if (isSpraying && currentTargetFire) {
+                if (!firePoints.includes(currentTargetFire)) {
+                    isSpraying = false; activeWaterTargets = [];
+                    const next = findNearestFire();
+                    if (next) startAlarm(next);
+                    else updateDetectorData();
+                } 
+                else if (Date.now() - sprayStartTime >= SPRAY_DURATION) {
+                    const fireToRemove = currentTargetFire;
+                    removeFire(fireToRemove);
+                    document.getElementById('fire-count').innerHTML = translations.en.fireCount + firePoints.length;
+                    addLogEntry(`${translations.en.fireExtinguished} (${fireToRemove.position.x.toFixed(1)}, ${fireToRemove.position.z.toFixed(1)})`, "extinguish");
+                    isSpraying = false;
+                    activeWaterTargets = [];
+                    if (firePoints.length > 0) {
+                        const nextFire = findNearestFire();
+                        startAlarm(nextFire);
+                    } else {
+                        currentTargetFire = null;
+                        updateDetectorData();
+                        addLogEntry(translations.en.allFiresExtinguished, "normal");
+                        nozzle.rotation.y = 0;
+                        document.getElementById('range-display').innerHTML = `📏 Water strategy: --`;
+                    }
+                } else {
+                    generateSprayParticles();
+                }
+            }
+            for (let i=waterParticles.length-1; i>=0; i--) {
+                const p = waterParticles[i];
+                p.position.x += p.userData.velocity.x;
+                p.position.y += p.userData.velocity.y;
+                p.position.z += p.userData.velocity.z;
+                p.userData.velocity.y += p.userData.gravity;
+                p.userData.life--;
+                if (p.userData.life <= 0 || p.position.y < -0.3 || p.position.y > 15) {
+                    scene.remove(p);
+                    waterParticles.splice(i,1);
+                }
+            }
+            firePoints.forEach(f => { f.material.emissiveIntensity = 0.6 + Math.sin(Date.now() * 0.012) * 0.4; });
+            renderer.render(scene, camera);
+        }
+        
+        updateLanguage();
+        addLogEntry(translations.en.systemStart, "normal");
+        updateDetectorData();
+        animate();
+    </script>
+    <button onclick="window.location.href='index.html'" 
+        style="position: fixed; bottom: 20px; right: 20px; padding: 8px 18px; background: #2c5a7a; color: white; border: none; border-radius: 30px; cursor: pointer; z-index: 9999; font-weight: bold; box-shadow: 0 2px 8px rgba(0,0,0,0.3);">
+        🏠 Back to Main Menu
+    </button>
+</body>
+</html>
